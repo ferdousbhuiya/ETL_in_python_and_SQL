@@ -1,0 +1,9 @@
+# Add your project dependencies here, one per line.
+# Example:
+# pandas==2.2.2
+# sqlalchemy==2.0.30
+pandas
+numpy
+sqlalchemy
+openpyxl
+pyodbc

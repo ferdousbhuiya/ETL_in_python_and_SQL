@@ -1,0 +1,31 @@
+# Ignore Python environment folders
+.conda/
+venv/
+__pycache__/
+
+# Ignore Jupyter notebook checkpoints
+.ipynb_checkpoints/
+
+# Ignore OS files
+.DS_Store
+Thumbs.db
+
+# Ignore Excel and data files
+*.xlsx
+*.csv
+*.db
+
+# Ignore VS Code settings
+.vscode/
+
+# Ignore credentials and config
+*.env
+*.ini
+*.conf
+
+# Ignore log files
+*.log
+
+# Ignore any file containing passwords or secrets
+password*
+secret*
