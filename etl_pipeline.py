@@ -9,10 +9,6 @@ import os
 import smtplib
 from email.message import EmailMessage
 import shutil
-from email.message import EmailMessage
-from dotenv import load_dotenv
-import os
-
 
 # Author and metadata
 AUTHOR = "Ferdous"
@@ -26,51 +22,86 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s: %(message)s"
 )
 
+# Load environment variables
 load_dotenv()
-EMAIL_USER = os.getenv('EMAIL_USER')
-EMAIL_PASS = os.getenv('EMAIL_PASS')
 
-
-def send_error_email(error_msg):
-    load_dotenv()
+def send_notification_email(message, subject="ETL Pipeline Notification"):
+    """Send email notification using environment variables"""
     email_user = os.getenv('EMAIL_USER')
     email_pass = os.getenv('EMAIL_PASS')
-    smtp_server = os.getenv('SMTP_SERVER')
+    smtp_server = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
     smtp_port = int(os.getenv('SMTP_PORT', 587))
     email_to = os.getenv('EMAIL_TO')
+    
+    if not all([email_user, email_pass, email_to]):
+        logging.warning("Email configuration incomplete. Skipping email notification.")
+        return
+    
     msg = EmailMessage()
-    msg.set_content(error_msg)
-    msg['Subject'] = 'ETL Pipeline Failure'
+    msg.set_content(message)
+    msg['Subject'] = subject
     msg['From'] = email_user
     msg['To'] = email_to
+    
     try:
         with smtplib.SMTP(smtp_server, smtp_port) as server:
             server.starttls()
             server.login(email_user, email_pass)
             server.send_message(msg)
-        logging.info("Error notification email sent.")
+        logging.info("Email notification sent successfully.")
     except Exception as e:
-        logging.error(f"Failed to send error email: {e}")
+        logging.error(f"Failed to send email: {e}")
 
 def log_audit(status, records_processed):
+    """Log audit information"""
     audit_file = "etl_audit.log"
     with open(audit_file, "a") as f:
         f.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')},{AUTHOR},{status},{records_processed}\n")
 
+def get_database_connection():
+    """Create database connection using environment variables"""
+    server = os.getenv('DB_SERVER', 'localhost')
+    database = os.getenv('DB_NAME', 'your_database')
+    username = os.getenv('DB_USERNAME', 'your_username')
+    password = os.getenv('DB_PASSWORD', '')
+    
+    # For Windows Authentication (if no password provided)
+    if not password:
+        connection_string = f"mssql+pyodbc://{username}@{server}/{database}?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes"
+    else:
+        connection_string = f"mssql+pyodbc://{username}:{password}@{server}/{database}?driver=ODBC+Driver+17+for+SQL+Server"
+    
+    return create_engine(connection_string)
+
 def get_last_run_time():
+    """Get the last run time for incremental loading"""
     # Placeholder for getting the last run time, implement as needed
     return None
 
 def update_pipeline():
+    """Main ETL pipeline function"""
     try:
         logging.info(f"ETL pipeline started by {AUTHOR}. Version: {VERSION}. Description: {DESCRIPTION}")
-        # Load data
-        customers_path = r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_3\H+ Sport Customers.xlsx"
-        products = pd.read_excel(r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_4\H+ Sport products.xlsx")
-        orders = pd.read_excel(r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_4\H+ Sport orders.xlsx")
-        Employee = pd.read_excel(r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_2\H+ Sport Employees.xlsx", sheet_name="Employees-Table")
-
-        customers = pd.read_excel(customers_path, sheet_name="data")
+        
+        # Load data from configurable paths
+        data_dir = os.getenv('DATA_DIRECTORY', '.')
+        
+        customers_path = os.path.join(data_dir, "Chapter_3", "H+ Sport Customers.xlsx")
+        products_path = os.path.join(data_dir, "Chapter_4", "H+ Sport products.xlsx")
+        orders_path = os.path.join(data_dir, "Chapter_4", "H+ Sport orders.xlsx")
+        employees_path = os.path.join(data_dir, "Chapter_2", "H+ Sport Employees.xlsx")
+        
+        # Load data with error handling
+        try:
+            customers = pd.read_excel(customers_path, sheet_name="data")
+            products = pd.read_excel(products_path)
+            orders = pd.read_excel(orders_path)
+            employees = pd.read_excel(employees_path, sheet_name="Employees-Table")
+        except FileNotFoundError as e:
+            logging.error(f"Data file not found: {e}")
+            print(f"Error: Data file not found. Please ensure all required Excel files are in the {data_dir} directory.")
+            return
+        
         # Incremental loading for customers table
         last_run = get_last_run_time()
         if 'last_updated' in customers.columns and last_run:
@@ -79,26 +110,20 @@ def update_pipeline():
         else:
             logging.info(f"Full load: {len(customers)} customer records")
 
-        # Clean Employees data
-        columns_to_remove = ['Job Rating', 'New Salary','Tax Rate', '2.91%']
-        Employees = Employee.drop(columns=columns_to_remove)
+        # Clean Employees data (configurable columns to remove)
+        columns_to_remove = os.getenv('EMPLOYEE_COLUMNS_TO_REMOVE', 'Job Rating,New Salary,Tax Rate').split(',')
+        employees_clean = employees.drop(columns=[col for col in columns_to_remove if col in employees.columns])
 
-        # Update products price
-        products["Price"] = products["Price"] / 0.92
+        # Update products price (configurable conversion rate)
+        conversion_rate = float(os.getenv('PRICE_CONVERSION_RATE', '0.92'))
+        products["Price"] = products["Price"] / conversion_rate
 
-        # SQL Server connection
-        server = 'Silme'  # or your server name
-        database = 'Linkedin_Empl'
-        username = 'Silme\\Silme Binte'
-        password = ''  # Leave blank for Windows authentication
-        connection_string = f"mssql+pyodbc://{username}:{password}@{server}/{database}?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes"
-        engine = create_engine(connection_string)
-
+        # Database connection
+        engine = get_database_connection()
 
         # Data validation for all tables
-        for name, df in zip([
-            'customers', 'employees', 'orders', 'products'],
-            [customers, Employees, orders, products]):
+        for name, df in zip(['customers', 'employees', 'orders', 'products'],
+                          [customers, employees_clean, orders, products]):
             if df.isnull().any().any():
                 logging.warning(f"Missing values found in {name} data.")
                 print(f"Warning: Missing values found in {name} data.")
@@ -108,37 +133,39 @@ def update_pipeline():
 
         # Load to SQL Server
         customers.to_sql("customers", engine, if_exists='replace', index=False)
-        Employees.to_sql("employees", engine, if_exists='replace', index=False)
+        employees_clean.to_sql("employees", engine, if_exists='replace', index=False)
         orders.to_sql("orders", engine, if_exists='replace', index=False)
         products.to_sql("products", engine, if_exists='replace', index=False)
+        
         logging.info("ETL pipeline updated successfully.")
         print("ETL pipeline updated successfully.")
+        
         log_audit("success", {
             'customers': len(customers),
-            'employees': len(Employees),
+            'employees': len(employees_clean),
             'orders': len(orders),
             'products': len(products)
         })
         
-        # Archive source files after successful load
-        archive_dir = r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\archive"
+        # Copy source files with datetime extension
+        archive_dir = os.getenv('ARCHIVE_DIRECTORY', './archive')
         os.makedirs(archive_dir, exist_ok=True)
+        current_datetime = datetime.now().strftime('%Y%m%d_%H%M%S')
+        
         try:
-            for src in [
-                customers_path,
-                r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_4\H+ Sport products.xlsx",
-                r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_4\H+ Sport orders.xlsx",
-                r"G:\Online_Courses\Linkedin\ETL_in_python_and_SQL\Chapter_2\H+ Sport Employees.xlsx"
-            ]:
-                dst = os.path.join(archive_dir, os.path.basename(src))
+            for src in [customers_path, products_path, orders_path, employees_path]:
                 if os.path.exists(src):
-                    shutil.move(src, dst)
-                    logging.info(f"Archived {src} to {dst}")
+                    base_name = os.path.splitext(os.path.basename(src))[0]
+                    file_extension = os.path.splitext(os.path.basename(src))[1]
+                    new_filename = f"{base_name}_{current_datetime}{file_extension}"
+                    dst = os.path.join(archive_dir, new_filename)
+                    shutil.copy2(src, dst)
+                    logging.info(f"Copied {src} to {dst}")
                 else:
-                    logging.warning(f"Source file not found for archiving: {src}")
-            logging.info("Source files archiving attempted.")
-        except Exception as arch_err:
-            logging.error(f"Archiving failed: {arch_err}")
+                    logging.warning(f"Source file not found for copying: {src}")
+            logging.info("Source files copying completed.")
+        except Exception as copy_err:
+            logging.error(f"Copying failed: {copy_err}")
         
         # Send success notification email
         try:
@@ -146,23 +173,23 @@ def update_pipeline():
                 f"ETL pipeline completed successfully on {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
                 f"Records processed:\n"
                 f"Customers: {len(customers)}\n"
-                f"Employees: {len(Employees)}\n"
+                f"Employees: {len(employees_clean)}\n"
                 f"Orders: {len(orders)}\n"
                 f"Products: {len(products)}\n"
-                f"Source files archived to: {archive_dir}"
+                f"Source files copied to: {archive_dir} with datetime extension: {current_datetime}"
             )
-            send_error_email(success_msg)
-            logging.info("Success notification email sent.")
+            send_notification_email(success_msg, "ETL Pipeline Success")
+            logging.info("Success notification email sent successfully.")
         except Exception as notify_err:
             logging.error(f"Failed to send success notification email: {notify_err}")
+            print(f"Email notification failed: {notify_err}")
+            
     except Exception as e:
         error_msg = f"ETL pipeline failed: {e}\n{traceback.format_exc()}"
         logging.error(error_msg)
         print(f"ETL pipeline failed: {e}")
         log_audit("failure", 0)
-        send_error_email(error_msg)
-        send_error_email(f"ETL pipeline failed: {e}\n{traceback.format_exc()}")
-
+        send_notification_email(error_msg, "ETL Pipeline Failure")
 
 if __name__ == "__main__":
-    update_pipeline()
+    update_pipeline() 

@@ -29,3 +29,10 @@ Thumbs.db
 # Ignore any file containing passwords or secrets
 password*
 secret*
+
+# Ignore archive directory with real data
+archive/
+
+# Ignore audit files
+etl_audit.log
+etl_pipeline.log

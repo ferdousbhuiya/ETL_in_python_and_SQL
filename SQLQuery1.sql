@@ -7,3 +7,6 @@ select * from customers;
 select state, city, count(customerID) as customerCount from customers
 group by state, city
 order by customerCount desc;
+select * from employees;
+select * from orders;
+select * from products;
